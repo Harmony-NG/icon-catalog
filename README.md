@@ -1,0 +1,27 @@
+# Harmony-NG Icon Catalog
+
+Static JSON indexes used by the opt-in online icon search in Harmony-NG's web UI (`/app/`).
+
+No third-party logos or trademarked images are stored in this repository. Each index entry links directly to the upstream open-source repository or CDN so users fetch only the individual icons they choose in their browser.
+
+## Sources
+
+| Index | Source | Notes |
+| --- | --- | --- |
+| `simple-icons.json` | [simple-icons/simple-icons](https://github.com/simple-icons/simple-icons) | Brand & device SVGs with brand hex colours (CC0-1.0 code; trademarks belong to owners) |
+| `tv-logos.json` | [tv-logo/tv-logos](https://github.com/tv-logo/tv-logos) | Country-organized TV & streaming channel PNGs |
+| `picons-snp.json` | [picons/picons](https://github.com/picons/picons) | Individual SNP service-name logos (PNG/SVG) |
+
+`manifest.json` lists the current build version, timestamp, counts, and attribution links.
+
+## Rebuilding
+
+Indexes are rebuilt weekly by `.github/workflows/build-catalog.yml` and can also be generated locally:
+
+```sh
+python3 scripts/build_indexes.py
+```
+
+## Trademarks & Licensing
+
+All brand names, logos, and trademarks remain the property of their respective owners. This repository provides metadata indexes only.
