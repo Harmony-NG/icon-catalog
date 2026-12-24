@@ -2,8 +2,8 @@
 """Build static JSON icon/logo indexes for Harmony-NG/icon-catalog.
 
 No third-party logos are committed to this repository; the generated JSON files
-point directly to upstream open-source repositories / CDNs so browsers fetch only
-the individual icons a user chooses.
+name the icons, and the manifest says where each upstream open-source repository / CDN
+serves them, so browsers fetch only the individual icons a user chooses.
 """
 
 from __future__ import annotations
@@ -20,6 +20,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
 USER_AGENT = "Harmony-NG-icon-catalog-builder/1.0"
+
+# Every source: its entries, and the address pattern the app fills in with an entry's {id} or {file}.
+# The indexes hold no addresses themselves, so this repository is not a list of links to other sites.
+Source = tuple[list[dict], str | None]
 
 
 def fetch_json(url: str):
@@ -47,7 +51,7 @@ def slugify_title(name: str) -> str:
     return s.title() if s.islower() else s
 
 
-def build_simple_icons() -> list[dict]:
+def build_simple_icons() -> Source:
     pkg = fetch_json("https://raw.githubusercontent.com/simple-icons/simple-icons/develop/package.json")
     ver = pkg.get("version", "latest")
     data = fetch_json("https://raw.githubusercontent.com/simple-icons/simple-icons/develop/data/simple-icons.json")
@@ -62,7 +66,6 @@ def build_simple_icons() -> list[dict]:
             "slug": slug,
             "title": title,
             "hex": hex_color,
-            "url": f"https://cdn.jsdelivr.net/npm/simple-icons@{ver}/icons/{slug}.svg",
         }
         aliases = entry.get("aliases", {})
         aka = []
@@ -73,10 +76,10 @@ def build_simple_icons() -> list[dict]:
             item["aliases"] = aka[:5]
         items.append(item)
     items.sort(key=lambda x: x["title"].lower())
-    return items
+    return items, f"https://cdn.jsdelivr.net/npm/simple-icons@{ver}/icons/{{id}}.svg"
 
 
-def build_tv_logos() -> list[dict]:
+def build_tv_logos() -> Source:
     tree = fetch_json("https://api.github.com/repos/tv-logo/tv-logos/git/trees/main?recursive=1")
     items = []
     for node in tree.get("tree", []):
@@ -88,20 +91,18 @@ def build_tv_logos() -> list[dict]:
             continue
         country = parts[1]
         filename = parts[-1]
-        stem = filename.rsplit(".", 1)[0]
         items.append(
             {
-                "id": f"{country}/{stem}",
+                "id": path.removeprefix("countries/")[: -len(".png")],
                 "name": slugify_title(filename),
                 "country": country,
-                "url": f"https://raw.githubusercontent.com/tv-logo/tv-logos/main/{path}",
             }
         )
     items.sort(key=lambda x: (x["country"], x["name"].lower()))
-    return items
+    return items, "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/{id}.png"
 
 
-def build_picons_snp() -> list[dict]:
+def build_picons_snp() -> Source:
     # picons/picons stores individual SVG/PNG logo sources under build-source/logos/
     tree = fetch_json("https://api.github.com/repos/picons/picons/git/trees/master?recursive=1")
     items = []
@@ -123,14 +124,14 @@ def build_picons_snp() -> list[dict]:
             {
                 "id": base,
                 "name": slugify_title(base),
-                "url": f"https://raw.githubusercontent.com/picons/picons/master/{path}",
+                "file": path.removeprefix("build-source/logos/"),
             }
         )
     items.sort(key=lambda x: x["name"].lower())
-    return items
+    return items, "https://raw.githubusercontent.com/picons/picons/master/build-source/logos/{file}"
 
 
-def build_home_assistant() -> list[dict]:
+def build_home_assistant() -> Source:
     """Core brands and integrations only: the custom integrations' images are mostly noise."""
     tree = fetch_json("https://api.github.com/repos/home-assistant/brands/git/trees/master?recursive=1")
     known = fetch_json(
@@ -147,37 +148,19 @@ def build_home_assistant() -> list[dict]:
         if (match := re.fullmatch(r"core_(?:brands|integrations)/([^/]+)/icon\.png", node.get("path", "")))
     }
     # A domain without a name is a part of Home Assistant itself or was removed from it.
-    items = [
-        {
-            "id": domain,
-            "name": names[domain],
-            "url": f"https://brands.home-assistant.io/{domain}/icon.png",
-        }
-        for domain in domains
-        if domain in names
-    ]
+    items = [{"id": domain, "name": names[domain]} for domain in domains if domain in names]
     items.sort(key=lambda x: (x["name"].lower(), x["id"]))
-    return items
+    return items, "https://brands.home-assistant.io/{id}/icon.png"
 
 
-def build_dashboard_icons() -> list[dict]:
+def build_dashboard_icons() -> Source:
     # metadata.json's aliases are left out: many are kinds ("Streaming Service"), not names.
     data = fetch_json("https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/metadata.json")
-    items = []
-    for slug, entry in data.items():
-        ext = "svg" if entry.get("base") == "svg" else "png"
-        items.append(
-            {
-                "id": slug,
-                "name": slugify_title(slug),
-                "url": f"https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/{ext}/{slug}.{ext}",
-            }
-        )
-    items.sort(key=lambda x: x["id"])
-    return items
+    items = [{"id": slug, "name": slugify_title(slug)} for slug in sorted(data)]
+    return items, "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/{id}.png"
 
 
-def read_extra() -> list[dict]:
+def read_extra() -> Source:
     """extra.json is written by hand and served as it is: only checked and counted here."""
     items = json.loads((ROOT / "extra.json").read_text(encoding="utf-8"))
     ids = [item["id"] for item in items]
@@ -185,7 +168,7 @@ def read_extra() -> list[dict]:
         raise ValueError("extra.json: duplicate id")
     if any(not item["name"] or not item["url"].startswith("https://") for item in items):
         raise ValueError("extra.json: every entry needs a name and an https url")
-    return items
+    return items, None
 
 
 def write_json(name: str, data) -> None:
@@ -207,7 +190,7 @@ def main() -> int:
         ("extra", read_extra, "extra.json", "Upstream trademarks", "https://github.com/Harmony-NG/icon-catalog"),
     ]:
         try:
-            items = builder()
+            items, url_pattern = builder()
             if key != "extra":
                 write_json(out_name, items)
             sources[key] = {
@@ -216,6 +199,8 @@ def main() -> int:
                 "license": license_name,
                 "attributionUrl": attr_url,
             }
+            if url_pattern:
+                sources[key]["urlPattern"] = url_pattern
             print(f"[ok] {key}: {len(items)} items")
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
             print(f"[warn] failed to build {key}: {exc}", file=sys.stderr)
