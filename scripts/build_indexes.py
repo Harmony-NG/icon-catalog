@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -51,6 +52,15 @@ def slugify_title(name: str) -> str:
     return s.title() if s.islower() else s
 
 
+def simple_icons_slug(title: str) -> str:
+    """The file name Simple Icons gives a title (titleToSlug in its sdk.mjs)."""
+    letters = str.maketrans({
+        "+": "plus", ".": "dot", "&": "and", "đ": "d", "ħ": "h", "ı": "i", "ĸ": "k", "ŀ": "l", "ł": "l",
+        "ß": "ss", "ŧ": "t", "ø": "o",
+    })
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", title.lower().translate(letters)))
+
+
 def build_simple_icons() -> Source:
     pkg = fetch_json("https://raw.githubusercontent.com/simple-icons/simple-icons/develop/package.json")
     ver = pkg.get("version", "latest")
@@ -58,7 +68,7 @@ def build_simple_icons() -> Source:
     items = []
     for entry in data:
         title = entry.get("title", "")
-        slug = entry.get("slug") or re.sub(r"[^a-z0-9]+", "", title.lower())
+        slug = entry.get("slug") or simple_icons_slug(title)
         hex_color = (entry.get("hex") or "").lstrip("#").upper()
         if not slug or not title:
             continue
