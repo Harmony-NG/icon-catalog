@@ -45,6 +45,14 @@ def fetch_text(url: str) -> str:
         return resp.read().decode("utf-8", errors="replace")
 
 
+def unique_ids(items: list[dict]) -> list[dict]:
+    """The first entry of each id: the app tells entries apart by it."""
+    first: dict[str, dict] = {}
+    for item in items:
+        first.setdefault(item.get("id") or item["slug"], item)
+    return list(first.values())
+
+
 def slugify_title(name: str) -> str:
     s = name.rsplit(".", 1)[0]
     s = re.sub(r"-(us|uk|gb|de|fr|es|it|nl|ca|au|in|jp|br|pl|se|no|dk|fi|pt|be|at|ch)$", "", s, flags=re.I)
@@ -115,28 +123,18 @@ def build_tv_logos() -> Source:
 def build_picons_snp() -> Source:
     # picons/picons stores individual SVG/PNG logo sources under build-source/logos/
     tree = fetch_json("https://api.github.com/repos/picons/picons/git/trees/master?recursive=1")
+    files = [
+        path.removeprefix("build-source/logos/")
+        for node in tree.get("tree", [])
+        if (path := node.get("path", "")).startswith("build-source/logos/")
+        and path.lower().endswith((".png", ".svg"))
+    ]
+    # One file per logo (unique_ids keeps the first): its .default variant, and SVG before PNG.
+    files.sort(key=lambda f: (".default." not in f, not f.lower().endswith(".svg"), f))
     items = []
-    seen = set()
-    for node in tree.get("tree", []):
-        path = node.get("path", "")
-        if not path.startswith("build-source/logos/"):
-            continue
-        if not path.lower().endswith((".png", ".svg")):
-            continue
-        filename = path.rsplit("/", 1)[-1]
-        stem = filename.rsplit(".", 1)[0]
-        # Prefer .default variant or unique stem
-        base = stem.split(".")[0]
-        if base in seen and ".default." not in filename:
-            continue
-        seen.add(base)
-        items.append(
-            {
-                "id": base,
-                "name": slugify_title(base),
-                "file": path.removeprefix("build-source/logos/"),
-            }
-        )
+    for file in files:
+        base = file.rsplit("/", 1)[-1].split(".")[0]
+        items.append({"id": base, "name": slugify_title(base), "file": file})
     items.sort(key=lambda x: x["name"].lower())
     return items, "https://raw.githubusercontent.com/picons/picons/master/build-source/logos/{file}"
 
@@ -201,6 +199,7 @@ def main() -> int:
     ]:
         try:
             items, url_pattern = builder()
+            items = unique_ids(items)
             if key != "extra":
                 write_json(out_name, items)
             sources[key] = {
