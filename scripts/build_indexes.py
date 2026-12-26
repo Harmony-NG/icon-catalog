@@ -72,7 +72,8 @@ def simple_icons_slug(title: str) -> str:
 def build_simple_icons() -> Source:
     pkg = fetch_json("https://raw.githubusercontent.com/simple-icons/simple-icons/develop/package.json")
     ver = pkg.get("version", "latest")
-    data = fetch_json("https://raw.githubusercontent.com/simple-icons/simple-icons/develop/data/simple-icons.json")
+    # The list of the released version: develop also has icons that are not in the package yet.
+    data = fetch_json(f"https://raw.githubusercontent.com/simple-icons/simple-icons/{ver}/data/simple-icons.json")
     items = []
     for entry in data:
         title = entry.get("title", "")
@@ -155,7 +156,8 @@ def build_home_assistant() -> Source:
         for node in tree.get("tree", [])
         if (match := re.fullmatch(r"core_(?:brands|integrations)/([^/]+)/icon\.png", node.get("path", "")))
     }
-    # A domain without a name is a part of Home Assistant itself or was removed from it.
+    # A domain without a name is mostly a part of Home Assistant itself or was removed from it. A few are
+    # current integrations listed under translated_name only, such as nextbus: left out, no use on a remote.
     items = [{"id": domain, "name": names[domain]} for domain in domains if domain in names]
     items.sort(key=lambda x: (x["name"].lower(), x["id"]))
     return items, "https://brands.home-assistant.io/{id}/icon.png"
@@ -186,6 +188,12 @@ def write_json(name: str, data) -> None:
 
 
 def main() -> int:
+    # Not caught: a mistake in the hand-written list must fail the build, before anything is written.
+    extra = read_extra()
+    if "--check-extra" in sys.argv[1:]:
+        print(f"[ok] extra: {len(extra[0])} items")
+        return 0
+
     now = dt.datetime.now(dt.timezone.utc)
     sources = {}
 
@@ -195,7 +203,7 @@ def main() -> int:
         ("picons", build_picons_snp, "picons-snp.json", "Upstream trademarks", "https://github.com/picons/picons"),
         ("home-assistant", build_home_assistant, "home-assistant.json", "Upstream trademarks", "https://github.com/home-assistant/brands"),
         ("dashboard-icons", build_dashboard_icons, "dashboard-icons.json", "Apache-2.0", "https://github.com/homarr-labs/dashboard-icons"),
-        ("extra", read_extra, "extra.json", "Upstream trademarks", "https://github.com/Harmony-NG/icon-catalog"),
+        ("extra", lambda: extra, "extra.json", "Upstream trademarks", "https://github.com/Harmony-NG/icon-catalog"),
     ]:
         try:
             items, url_pattern = builder()

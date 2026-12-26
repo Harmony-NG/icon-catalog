@@ -19,6 +19,7 @@ gives each source's address pattern (`urlPattern`), which the app fills in with 
 
 To add a brand no source has, add it to `extra.json`: `id`, `name`, a direct `https` image address (one that does not
 redirect, and that allows cross-origin reads) and, when useful, `aliases`. The app prefers these entries.
+Check the file with `python3 scripts/build_indexes.py --check-extra`, which needs no network; pull requests run it too.
 
 `manifest.json` lists the current build version, timestamp, counts, and attribution links.
 
