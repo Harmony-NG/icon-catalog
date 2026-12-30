@@ -130,6 +130,64 @@ def build_picons_snp() -> list[dict]:
     return items
 
 
+def build_home_assistant() -> list[dict]:
+    """Core brands and integrations only: the custom integrations' images are mostly noise."""
+    tree = fetch_json("https://api.github.com/repos/home-assistant/brands/git/trees/master?recursive=1")
+    known = fetch_json(
+        "https://raw.githubusercontent.com/home-assistant/core/dev/homeassistant/generated/integrations.json"
+    )["integration"]
+    names = {domain: entry["name"] for domain, entry in known.items() if entry.get("name")}
+    for entry in known.values():
+        for domain, integration in entry.get("integrations", {}).items():
+            if integration.get("name"):
+                names.setdefault(domain, integration["name"])
+    domains = {
+        match[1]
+        for node in tree.get("tree", [])
+        if (match := re.fullmatch(r"core_(?:brands|integrations)/([^/]+)/icon\.png", node.get("path", "")))
+    }
+    # A domain without a name is a part of Home Assistant itself or was removed from it.
+    items = [
+        {
+            "id": domain,
+            "name": names[domain],
+            "url": f"https://brands.home-assistant.io/{domain}/icon.png",
+        }
+        for domain in domains
+        if domain in names
+    ]
+    items.sort(key=lambda x: (x["name"].lower(), x["id"]))
+    return items
+
+
+def build_dashboard_icons() -> list[dict]:
+    # metadata.json's aliases are left out: many are kinds ("Streaming Service"), not names.
+    data = fetch_json("https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/metadata.json")
+    items = []
+    for slug, entry in data.items():
+        ext = "svg" if entry.get("base") == "svg" else "png"
+        items.append(
+            {
+                "id": slug,
+                "name": slugify_title(slug),
+                "url": f"https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/{ext}/{slug}.{ext}",
+            }
+        )
+    items.sort(key=lambda x: x["id"])
+    return items
+
+
+def read_extra() -> list[dict]:
+    """extra.json is written by hand and served as it is: only checked and counted here."""
+    items = json.loads((ROOT / "extra.json").read_text(encoding="utf-8"))
+    ids = [item["id"] for item in items]
+    if len(set(ids)) != len(ids):
+        raise ValueError("extra.json: duplicate id")
+    if any(not item["name"] or not item["url"].startswith("https://") for item in items):
+        raise ValueError("extra.json: every entry needs a name and an https url")
+    return items
+
+
 def write_json(name: str, data) -> None:
     out = ROOT / name
     out.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
@@ -144,10 +202,14 @@ def main() -> int:
         ("simple-icons", build_simple_icons, "simple-icons.json", "CC0-1.0", "https://github.com/simple-icons/simple-icons"),
         ("tv-logos", build_tv_logos, "tv-logos.json", "Upstream trademarks", "https://github.com/tv-logo/tv-logos"),
         ("picons", build_picons_snp, "picons-snp.json", "Upstream trademarks", "https://github.com/picons/picons"),
+        ("home-assistant", build_home_assistant, "home-assistant.json", "Upstream trademarks", "https://github.com/home-assistant/brands"),
+        ("dashboard-icons", build_dashboard_icons, "dashboard-icons.json", "Apache-2.0", "https://github.com/homarr-labs/dashboard-icons"),
+        ("extra", read_extra, "extra.json", "Upstream trademarks", "https://github.com/Harmony-NG/icon-catalog"),
     ]:
         try:
             items = builder()
-            write_json(out_name, items)
+            if key != "extra":
+                write_json(out_name, items)
             sources[key] = {
                 "count": len(items),
                 "indexUrl": out_name,
